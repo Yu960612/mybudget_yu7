@@ -1,0 +1,241 @@
+<!DOCTYPE html>
+<html lang="zh-TW">
+<head>
+<meta charset="UTF-8">
+<title>記帳本</title>
+<style>
+body{
+    font-family: Arial, sans-serif;
+    margin:0;
+    background:#f2f2f2;
+}
+header{
+    background:#3b82f6;
+    color:white;
+    padding:15px;
+    display:flex;
+    justify-content:space-between;
+    align-items:center;
+    flex-wrap: wrap;
+}
+#monthSelect{
+    font-size:16px;
+    padding:8px 12px;
+    border-radius:6px;
+}
+
+/* 每天卡片 */
+.day{
+    background:white;
+    margin:12px;
+    border-radius:12px;
+    padding:18px;
+    box-shadow:0 3px 8px rgba(0,0,0,0.1);
+}
+
+/* 日期列 */
+.day-title{
+    display:flex;
+    justify-content:space-between;
+    font-weight:bold;
+    font-size:24px;
+    margin-bottom:10px;
+}
+
+/* 記帳項目 */
+.items{
+    margin-top:6px;
+}
+.item{
+    display:flex;
+    justify-content:space-between;
+    padding:10px 0;
+    border-bottom:1px solid #eee;
+    font-size:22px;
+    align-items:center;
+}
+
+/* 金額 */
+.amount{
+    color:#555;
+    margin-left:8px;
+    font-weight:bold;
+    font-size:22px;
+}
+
+/* 按鈕 */
+.btn{
+    background:#3b82f6;
+    color:white;
+    border:none;
+    padding:10px 16px;
+    border-radius:12px;
+    cursor:pointer;
+    font-size:20px;
+}
+.delete{
+    background:#ef4444;
+}
+.export-btn{
+    background:#10b981;
+    margin-right:10px;
+}
+
+/* 手機專用 RWD */
+@media (max-width: 768px){
+    header{
+        flex-direction: column;
+        gap:12px;
+    }
+    .day{
+        margin:14px 10px;
+        padding:20px;
+    }
+    .day-title{
+        font-size:26px;
+    }
+    .items{
+        margin-top:4px;
+    }
+    .item{
+        font-size:24px;
+        padding:8px 0; /* 壓縮間距 */
+    }
+    .amount{
+        font-size:24px;
+    }
+    .btn{
+        font-size:22px;
+        padding:14px 20px;
+        border-radius:14px;
+    }
+}
+</style>
+
+</head>
+<body>
+
+<header>
+    <select id="monthSelect"></select>
+    <div>
+        <button class="btn export-btn" onclick="exportExcel()">匯出本月 Excel</button>
+    </div>
+</header>
+
+<div id="list"></div>
+
+<script src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js"></script>
+<script>
+// ------------------ LocalStorage ------------------
+function saveData(data){
+    localStorage.setItem("accountData", JSON.stringify(data));
+}
+function loadData(){
+    return JSON.parse(localStorage.getItem("accountData")) || {};
+}
+
+// ------------------ UI ------------------
+const list = document.getElementById("list");
+const monthSelect = document.getElementById("monthSelect");
+let data = loadData();
+
+// 建月份下拉
+function initMonthSelect(){
+    monthSelect.innerHTML = "";
+    for(let m=1;m<=12;m++){
+        let opt = document.createElement("option");
+        opt.value = m;
+        opt.textContent = m + " 月";
+        monthSelect.appendChild(opt);
+    }
+    const now = new Date();
+    monthSelect.value = now.getMonth()+1;
+    monthSelect.addEventListener("change", render);
+}
+initMonthSelect();
+
+// 渲染每天
+function render(){
+    list.innerHTML = "";
+    const year = new Date().getFullYear();
+    const month = Number(monthSelect.value);
+    const days = new Date(year, month, 0).getDate();
+
+    for(let d=1; d<=days; d++){
+        const key = `${year}-${month}-${d}`;
+        const items = data[key] || [];
+
+        const div = document.createElement("div");
+        div.className = "day";
+        div.innerHTML = `
+            <div class="day-title">
+                <span>${month} 月 ${d} 日</span>
+                <button class="btn" onclick="addItem('${key}')">＋</button>
+            </div>
+            <div class="items">
+                ${items.map((item,i)=>`
+                    <div class="item">
+                        <span>${item.name}<span class="amount">$${item.amount}</span></span>
+                        <button class="btn delete" onclick="deleteItem('${key}',${i})">刪除</button>
+                    </div>
+                `).join("")}
+            </div>
+        `;
+        list.appendChild(div);
+    }
+}
+
+render();
+
+// ------------------ Add / Delete ------------------
+function addItem(key){
+    const name = prompt("輸入記帳項目：");
+    if(!name) return;
+    
+    const amount = prompt("輸入金額：");
+    if(amount === null || amount.trim() === "" || isNaN(amount)){
+        alert("請輸入數字金額");
+        return;
+    }
+
+    if(!data[key]) data[key] = [];
+    data[key].push({
+        name: name,
+        amount: Number(amount)
+    });
+
+    saveData(data);
+    render();
+}
+
+function deleteItem(key,index){
+    data[key].splice(index,1);
+    saveData(data);
+    render();
+}
+
+// ------------------ Export Excel ------------------
+function exportExcel(){
+    const year = new Date().getFullYear();
+    const month = Number(monthSelect.value);
+
+    let rows = [["日期","項目","金額"]];
+    for(let d=1; d<=31; d++){
+        const key = `${year}-${month}-${d}`;
+        if(data[key]){
+            data[key].forEach(item=>{
+                rows.push([`${month}/${d}`, item.name, item.amount]);
+            });
+        }
+    }
+
+    const ws = XLSX.utils.aoa_to_sheet(rows);
+    const wb = XLSX.utils.book_new();
+    XLSX.utils.book_append_sheet(wb, ws, "記帳");
+
+    XLSX.writeFile(wb, `${month}月記帳.xlsx`);
+}
+</script>
+
+</body>
+</html>
